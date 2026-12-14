@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Resumo: App Flow & Backend Plan</title>
+<style>
+  :root {
+    --bg: #fafaf7; --fg: #1f2328; --muted: #5b636e; --line: #e3e1da;
+    --accent: #2f5d8a; --accent-soft: #e8eff6; --ok: #2e7d4f; --ok-soft: #e7f3ec;
+    --warn: #9a5b00; --warn-soft: #fbf1e0; --code-bg: #f2f1ec;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 28px 96px; }
+  h1 { font-size: 2rem; margin: 0 0 4px; }
+  h2 { font-size: 1.35rem; margin: 56px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+  p, li { color: var(--fg); }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  nav.toc { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; }
+  nav.toc ol { margin: 6px 0 0; padding-left: 20px; columns: 2; }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  code { font-family: "Cascadia Code", Consolas, monospace; font-size: .88em;
+         background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: #1e2228; color: #e6e6e6; padding: 16px 18px; border-radius: 10px;
+        overflow-x: auto; font: 13.5px/1.55 "Cascadia Code", Consolas, monospace; }
+  pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  .c { color: #7f8a96; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; background: #fff;
+          border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: .94rem; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f3f2ed; font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  .m { font-family: Consolas, monospace; font-weight: 700; font-size: .8rem; padding: 2px 7px;
+       border-radius: 4px; color: #fff; white-space: nowrap; }
+  .GET { background: #2e7d4f; } .POST { background: #2f5d8a; } .PUT { background: #9a5b00; }
+  .PATCH { background: #6b4fa0; } .DELETE { background: #a33a3a; }
+  .callout { border-left: 4px solid var(--accent); background: var(--accent-soft);
+             padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .callout.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; }
+  .box { background: #fff; border: 1.5px solid var(--accent); border-radius: 8px;
+         padding: 8px 12px; font-size: .9rem; text-align: center; min-width: 110px; }
+  .box small { display: block; color: var(--muted); font-size: .76rem; }
+  .arrow { color: var(--muted); font-size: 1.2rem; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; }
+  .card h4 { margin: 0 0 6px; }
+  .phase { display: grid; grid-template-columns: 90px 1fr; gap: 14px; padding: 12px 0;
+           border-bottom: 1px dashed var(--line); }
+  .phase b.tag { color: var(--accent); }
+  .owner { font-size: .78rem; padding: 1px 8px; border-radius: 10px; background: var(--code-bg); color: var(--muted); }
+  @media (max-width: 720px) { .grid2 { grid-template-columns: 1fr; } nav.toc ol { columns: 1; } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Resumo: App Flow & Backend Plan</h1>
+<p class="sub">A chat-driven resume editor with a FastAPI backend, an Angular UI, and an agent that edits the resume through MCP tools. The resume is stored as JSON; HTML is generated from it only for preview and download.</p>
+
+<nav class="toc">
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#decision">The core decision</a></li>
+    <li><a href="#flow">How the app works</a></li>
+    <li><a href="#schema">Resume JSON schema</a></li>
+    <li><a href="#render">Rendering, templates and PDF</a></li>
+    <li><a href="#api">API endpoints</a></li>
+    <li><a href="#mcp">MCP tools for the agent</a></li>
+    <li><a href="#folders">Folder structure</a></li>
+    <li><a href="#phases">Build order</a></li>
+    <li><a href="#rules">Rules to keep it simple</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="decision">1. The core decision</h2>
+
+<p><strong>The resume is one JSON document. Every edit (from a form, from the agent, from anywhere) changes that JSON. HTML is produced only when someone views or downloads the resume.</strong></p>
+
+<table>
+  <tr><th></th><th>Old way (evin): send HTML back and forth</th><th>New way: JSON is the source of truth</th></tr>
+  <tr><td>What gets stored</td><td>A big HTML string</td><td>Structured JSON: basics + an ordered list of sections</td></tr>
+  <tr><td>Agent edits</td><td>LLM rewrites HTML, can break the layout, uses many tokens</td><td>Agent calls small tools like <code>add_item</code> or <code>update_item</code>, which are validated by Pydantic</td></tr>
+  <tr><td>Changing the template</td><td>Not possible without rewriting the content</td><td>Same JSON, different Jinja template</td></tr>
+  <tr><td>UI edit forms</td><td>Hard: content has to be parsed out of HTML</td><td>Easy: each form is bound to a JSON field</td></tr>
+  <tr><td>Undo / history</td><td>Large diffs that are hard to read</td><td>Save a JSON snapshot on each change</td></tr>
+</table>
+
+<div class="callout ok">
+  <strong>Recommendation:</strong> render the HTML <em>on the backend</em> with Jinja2, and show it in the Angular app inside an <code>&lt;iframe&gt;</code>. Don't rebuild the template in Angular components.
+  <ul style="margin:6px 0 0">
+    <li>There is one template, so the preview and the downloaded PDF always look the same.</li>
+    <li>To add a new template, you add a folder on the backend. The UI doesn't change.</li>
+    <li>Angular stays small: a chat box, simple edit forms, the preview iframe and a download button.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="flow">2. How the app works</h2>
+
+<h3>2a. Edit through chat (the main flow)</h3>
+<div class="flow">
+  <div class="box">User types<small>"add AWS to skills"</small></div><span class="arrow">→</span>
+  <div class="box">Angular<small>POST /chat</small></div><span class="arrow">→</span>
+  <div class="box">Agent / RAG<small>you build this</small></div><span class="arrow">→</span>
+  <div class="box">MCP tools<small>add_item(...)</small></div><span class="arrow">→</span>
+  <div class="box">ResumeService<small>validate + save JSON</small></div>
+</div>
+<div class="flow">
+  <div class="box">Chat reply<small>+ new version no.</small></div><span class="arrow">→</span>
+  <div class="box">Angular<small>reloads the iframe</small></div><span class="arrow">→</span>
+  <div class="box">GET /render<small>JSON + template → HTML</small></div>
+</div>
+
+<h3>2b. Edit through the form (fallback, no AI)</h3>
+<div class="flow">
+  <div class="box">Edit form</div><span class="arrow">→</span>
+  <div class="box">PUT /resumes/{id}/sections/{key}</div><span class="arrow">→</span>
+  <div class="box">ResumeService</div><span class="arrow">→</span>
+  <div class="box">Reload preview</div>
+</div>
+
+<h3>2c. Photo</h3>
+<p>The chat can't carry a file upload, so the photo is handled by its own endpoint. The UI uploads the photo with <code>POST /resumes/{id}/photo</code>, which saves it and sets <code>basics.photo</code>. The agent gets only a <code>remove_photo</code> tool and a <code>set_photo(asset_id)</code> tool for photos that are already uploaded. Your reference template has no photo, so the template shows it only when <code>basics.photo</code> is set.</p>
+
+<h3>2d. Download</h3>
+<div class="flow">
+  <div class="box">Download button</div><span class="arrow">→</span>
+  <div class="box">GET /resumes/{id}/export/pdf</div><span class="arrow">→</span>
+  <div class="box">Render HTML</div><span class="arrow">→</span>
+  <div class="box">Playwright → PDF</div>
+</div>
+
+<div class="callout">
+  <strong>The key rule:</strong> the REST routes and the MCP tools are both thin wrappers around the same <code>ResumeService</code>. All the logic lives there once. MCP tools call the service directly in Python; they don't make HTTP calls to your own API.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="schema">3. Resume JSON schema</h2>
+
+<p>Based on your reference resume. A section is identified by its <code>kind</code>, and the template knows how to render each kind. Because of that, the agent can add a new section such as "Certifications" or "Achievements" <strong>without any template change</strong>.</p>
+
+<table>
+  <tr><th>kind</th><th>Used for</th><th>Shape of each item</th></tr>
+  <tr><td><code>text</code></td><td>Professional Summary</td><td>No items; the section has a <code>content</code> string</td></tr>
+  <tr><td><code>groups</code></td><td>Technical Skills</td><td><code>{ id, label, values[] }</code></td></tr>
+  <tr><td><code>timeline</code></td><td>Experience, Education</td><td><code>{ id, title, subtitle, start, end, bullets[] }</code></td></tr>
+  <tr><td><code>list</code></td><td>Key Projects, Personal Projects, Certifications</td><td><code>{ id, name, tags, description }</code></td></tr>
+</table>
+
+<pre><code>{
+  <span class="c">// meta: managed by the backend</span>
+  "id": "res_01",
+  "meta": { "template": "classic", "version": 7, "updated_at": "2026-12-13T10:00:00Z" },
+
+  "basics": {
+    "name": "Your Name",
+    "phone": "+91 00000 00000",
+    "email": "you@example.com",
+    "links": [ { "label": "LinkedIn", "url": "linkedin.com/in/you" } ],
+    "location": "City, Country",
+    "photo": null                       <span class="c">// "/assets/res_01/photo.jpg" when uploaded</span>
+  },
+
+  <span class="c">// order of this array = order on the page</span>
+  "sections": [
+    { "key": "summary", "title": "Professional Summary", "kind": "text", "visible": true,
+      "content": "Machine Learning Engineer with **3 years of experience** building ..." },
+
+    { "key": "skills", "title": "Technical Skills", "kind": "groups", "visible": true,
+      "items": [
+        { "id": "sk1", "label": "Languages",      "values": ["Python"] },
+        { "id": "sk2", "label": "Gen-AI & Agents", "values": ["LangChain", "LangGraph", "RAG"] }
+      ] },
+
+    { "key": "experience", "title": "Experience", "kind": "timeline", "visible": true,
+      "items": [
+        { "id": "ex1", "title": "AI/ML Engineer", "subtitle": "Company Pvt. Ltd.",
+          "start": "Apr 2026", "end": "Present",
+          "bullets": [ "Built **a chatbot** ...; cut **latency by 60%**" ] }
+      ] },
+
+    { "key": "key_projects", "title": "Key Projects", "kind": "list", "visible": true,
+      "items": [
+        { "id": "pr1", "name": "Document Question Answering, RAG",
+          "tags": "Embeddings, FAISS, LLMs", "description": "answers grounded in uploaded documents." }
+      ] },
+
+    { "key": "education", "title": "Education", "kind": "timeline", "visible": true,
+      "items": [
+        { "id": "ed1", "title": "Gujarat University", "subtitle": "M.Sc. ..., CGPA: 7.86",
+          "start": "2022", "end": "2024", "bullets": [] }
+      ] }
+  ]
+}</code></pre>
+
+<div class="grid2">
+  <div class="card">
+    <h4>Why these choices</h4>
+    <ul>
+      <li><strong>Every item has an <code>id</code>:</strong> the agent can say "update item ex1" instead of rewriting a whole list.</li>
+      <li><strong><code>sections</code> is an array:</strong> reordering means moving an element; nothing else changes.</li>
+      <li><strong><code>visible</code>:</strong> hide a section without deleting it.</li>
+      <li><strong><code>**bold**</code> inside text:</strong> a tiny markdown subset that a Jinja filter turns into <code>&lt;b&gt;</code>. LLMs handle it well.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>Storage (keep it simple)</h4>
+    <ul>
+      <li>One file per resume: <code>data/resumes/res_01.json</code></li>
+      <li>On every write, copy the previous file to <code>data/history/res_01/v6.json</code>. This gives you undo for free.</li>
+      <li><code>meta.version</code> goes up by 1 on each write.</li>
+      <li>Move to SQLite or Postgres (one JSONB column) later, only if you need it. Only <code>storage/</code> changes.</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="render">4. Rendering, templates and PDF</h2>
+
+<pre><code>templates/
+  classic/
+    template.html.j2     <span class="c"># loops over sections, picks a macro per kind</span>
+    style.css
+    meta.json            <span class="c"># {"name": "Classic", "supports_photo": true}</span>
+  _macros.html.j2        <span class="c"># render_text, render_groups, render_timeline, render_list</span></code></pre>
+
+<pre><code><span class="c">{# template.html.j2: the whole loop #}</span>
+{% for s in resume.sections if s.visible %}
+  &lt;section&gt;
+    &lt;h2&gt;{{ s.title }}&lt;/h2&gt;
+    {% if s.kind == "text" %}      {{ render_text(s) }}
+    {% elif s.kind == "groups" %}   {{ render_groups(s) }}
+    {% elif s.kind == "timeline" %} {{ render_timeline(s) }}
+    {% elif s.kind == "list" %}     {{ render_list(s) }}
+    {% endif %}
+  &lt;/section&gt;
+{% endfor %}</code></pre>
+
+<ul>
+  <li><strong>Preview:</strong> <code>GET /resumes/{id}/render</code> returns a complete HTML page. Angular sets it as the iframe <code>src</code> and adds <code>?v={version}</code> so a change forces a reload.</li>
+  <li><strong>PDF:</strong> use <strong>Playwright</strong> (headless Chromium, <code>page.pdf()</code>). It works on Windows without extra system libraries; WeasyPrint needs GTK there. The simplest fallback for day 1 is the browser's own print-to-PDF on the preview page.</li>
+  <li><strong>A4 page:</strong> set <code>@page { size: A4; margin: 14mm }</code> in <code>style.css</code>, so the preview and the PDF match.</li>
+  <li><strong>Multiple templates later:</strong> add a new folder, and <code>GET /templates</code> will list it. Switch templates with <code>meta.template</code>.</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="api">5. API endpoints</h2>
+
+<h3>Resume</h3>
+<table>
+  <tr><th style="width:90px">Method</th><th>Path</th><th>What it does</th></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/resumes</code></td><td>List resumes (id, name, updated_at)</td></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/resumes</code></td><td>Create a resume, empty or from the sample JSON</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/resumes/{id}</code></td><td>Full resume JSON</td></tr>
+  <tr><td><span class="m PUT">PUT</span></td><td><code>/resumes/{id}</code></td><td>Replace the whole JSON (import, or a "raw JSON editor")</td></tr>
+  <tr><td><span class="m DELETE">DELETE</span></td><td><code>/resumes/{id}</code></td><td>Delete a resume</td></tr>
+  <tr><td><span class="m PATCH">PATCH</span></td><td><code>/resumes/{id}/basics</code></td><td>Update name, contact, links</td></tr>
+  <tr><td><span class="m PATCH">PATCH</span></td><td><code>/resumes/{id}/meta</code></td><td>Change the template</td></tr>
+</table>
+
+<h3>Sections & items</h3>
+<table>
+  <tr><th style="width:90px">Method</th><th>Path</th><th>What it does</th></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/resumes/{id}/sections</code></td><td>Add a section <code>{title, kind, position?}</code></td></tr>
+  <tr><td><span class="m PATCH">PATCH</span></td><td><code>/resumes/{id}/sections/{key}</code></td><td>Rename, show or hide, or set <code>content</code> (for <code>text</code>)</td></tr>
+  <tr><td><span class="m DELETE">DELETE</span></td><td><code>/resumes/{id}/sections/{key}</code></td><td>Remove a section</td></tr>
+  <tr><td><span class="m PUT">PUT</span></td><td><code>/resumes/{id}/sections/order</code></td><td>Reorder: <code>["summary","skills","experience",...]</code></td></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/resumes/{id}/sections/{key}/items</code></td><td>Add an item (the server assigns its <code>id</code>)</td></tr>
+  <tr><td><span class="m PATCH">PATCH</span></td><td><code>/resumes/{id}/sections/{key}/items/{item_id}</code></td><td>Update only the fields you send</td></tr>
+  <tr><td><span class="m DELETE">DELETE</span></td><td><code>/resumes/{id}/sections/{key}/items/{item_id}</code></td><td>Remove an item</td></tr>
+  <tr><td><span class="m PUT">PUT</span></td><td><code>/resumes/{id}/sections/{key}/items/order</code></td><td>Reorder the items in a section</td></tr>
+</table>
+
+<h3>Photo, render, versions, chat</h3>
+<table>
+  <tr><th style="width:90px">Method</th><th>Path</th><th>What it does</th></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/resumes/{id}/photo</code></td><td>Multipart upload; saves the file and sets <code>basics.photo</code></td></tr>
+  <tr><td><span class="m DELETE">DELETE</span></td><td><code>/resumes/{id}/photo</code></td><td>Remove the photo</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/assets/{id}/{file}</code></td><td>Serve uploaded files (FastAPI <code>StaticFiles</code>)</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/templates</code></td><td>List the available templates</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/resumes/{id}/render?template=</code></td><td>HTML preview (for the iframe)</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/resumes/{id}/export/pdf</code></td><td>Download the PDF</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/resumes/{id}/versions</code></td><td>List the snapshots</td></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/resumes/{id}/versions/{v}/restore</code></td><td>Undo to a snapshot</td></tr>
+  <tr><td><span class="m POST">POST</span></td><td><code>/chat</code></td><td><code>{resume_id, message, history?}</code> → <code>{reply, version}</code>. Your agent runs here.</td></tr>
+  <tr><td><span class="m GET">GET</span></td><td><code>/health</code></td><td>Health check for deployment</td></tr>
+</table>
+
+<div class="callout warn">
+  <strong>Error handling:</strong> return clear 4xx messages such as <code>"section 'skils' not found. Existing: summary, skills, experience"</code>. The agent reads these errors and corrects itself, so a good error message makes the agent more reliable.
+</div>
+
+<!-- ============================================================ -->
+<h2 id="mcp">6. MCP tools for the agent</h2>
+
+<p>Mount an MCP server inside the same FastAPI app at <code>/mcp</code>, using <code>FastMCP</code> from the official <code>mcp</code> Python SDK with streamable HTTP. Each tool is a few lines that call <code>ResumeService</code>. Your agent connects to <code>http://localhost:8000/mcp</code>. Other clients can use the same URL, such as Claude Desktop or the MCP Inspector, which is useful while you learn.</p>
+
+<table>
+  <tr><th>Tool</th><th>Arguments</th><th>Notes</th></tr>
+  <tr><td><code>get_resume</code></td><td>resume_id</td><td>The agent should always read the resume before editing</td></tr>
+  <tr><td><code>get_section</code></td><td>resume_id, key</td><td>Smaller context than the whole resume</td></tr>
+  <tr><td><code>update_basics</code></td><td>resume_id, fields</td><td>Only the fields given</td></tr>
+  <tr><td><code>add_section</code></td><td>resume_id, title, kind, position?</td><td><code>kind</code> is an enum, so the LLM can't invent new kinds</td></tr>
+  <tr><td><code>update_section</code></td><td>resume_id, key, title? / visible? / content?</td><td></td></tr>
+  <tr><td><code>delete_section</code></td><td>resume_id, key</td><td></td></tr>
+  <tr><td><code>reorder_sections</code></td><td>resume_id, keys[]</td><td></td></tr>
+  <tr><td><code>add_item</code></td><td>resume_id, key, item</td><td>Validated against the section's kind</td></tr>
+  <tr><td><code>update_item</code></td><td>resume_id, key, item_id, fields</td><td></td></tr>
+  <tr><td><code>delete_item</code></td><td>resume_id, key, item_id</td><td></td></tr>
+  <tr><td><code>set_photo</code> / <code>remove_photo</code></td><td>resume_id, asset_id?</td><td>Only for photos the UI has already uploaded</td></tr>
+  <tr><td><code>list_templates</code> / <code>set_template</code></td><td>resume_id, template</td><td></td></tr>
+  <tr><td><code>undo</code></td><td>resume_id</td><td>Restores the previous version</td></tr>
+</table>
+
+<pre><code><span class="c"># app/mcp/server.py: what it looks like</span>
+from mcp.server.fastmcp import FastMCP
+from app.services import resume_service as svc
+
+mcp = FastMCP("resumo")
+
+@mcp.tool()
+def add_item(resume_id: str, section_key: str, item: dict) -> dict:
+    """Add an item to a section. Use get_resume first to see section keys and kinds."""
+    return svc.add_item(resume_id, section_key, item)
+
+<span class="c"># app/main.py</span>
+app.mount("/mcp", mcp.streamable_http_app())</code></pre>
+
+<p><strong>MCP or a "tool calling the API" approach?</strong> Start with MCP, since learning it is your goal and the tools are already in one place. If you later want the agent to call tools without MCP, wrap the same service functions as LangChain or LangGraph tools. You won't need any new backend logic.</p>
+
+<p><strong>Where RAG fits:</strong> you don't need RAG for editing, because the agent reads the JSON directly. RAG helps with <em>content</em>, for example "rewrite my bullets for this job description" or "pull achievements from my project notes". Keep it in <code>app/agent/</code>, separate from the editing tools.</p>
+
+<!-- ============================================================ -->
+<h2 id="folders">7. Folder structure</h2>
+
+<pre><code>Resumo/
+├── docs/
+│   └── resumo-plan.html            <span class="c"># this file</span>
+├── api/                            <span class="c"># FastAPI: you build this</span>
+│   ├── app/
+│   │   ├── main.py                 <span class="c"># create app, include routers, mount /mcp and /assets</span>
+│   │   ├── config.py               <span class="c"># paths, settings (pydantic-settings)</span>
+│   │   ├── models/
+│   │   │   └── resume.py           <span class="c"># Pydantic: Resume, Basics, Section, item types per kind</span>
+│   │   ├── storage/
+│   │   │   └── json_store.py       <span class="c"># load / save / snapshot / list versions</span>
+│   │   ├── services/
+│   │   │   ├── resume_service.py   <span class="c"># ALL edit logic: used by routes and MCP</span>
+│   │   │   └── render_service.py   <span class="c"># Jinja2 → HTML, Playwright → PDF</span>
+│   │   ├── routes/
+│   │   │   ├── resumes.py          <span class="c"># resume + basics + sections + items</span>
+│   │   │   ├── assets.py           <span class="c"># photo upload</span>
+│   │   │   ├── render.py           <span class="c"># render, export, templates</span>
+│   │   │   └── chat.py             <span class="c"># POST /chat → agent</span>
+│   │   ├── mcp/
+│   │   │   └── server.py           <span class="c"># FastMCP tools → resume_service</span>
+│   │   └── agent/                  <span class="c"># your agent / RAG (LangGraph etc.)</span>
+│   ├── templates/
+│   │   ├── _macros.html.j2
+│   │   └── classic/  (template.html.j2, style.css, meta.json)
+│   ├── data/                       <span class="c"># gitignored</span>
+│   │   ├── resumes/  history/  uploads/
+│   ├── sample_resume.json          <span class="c"># seed data, based on the reference PDF</span>
+│   └── requirements.txt            <span class="c"># fastapi uvicorn pydantic jinja2 mcp playwright python-multipart</span>
+└── ui/                             <span class="c"># Angular: later</span>
+    └── src/app/
+        ├── core/resume-api.service.ts
+        ├── pages/editor/           <span class="c"># 3 panels: chat | preview iframe | section forms</span>
+        └── components/  (chat-panel, preview-frame, section-form)</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="phases">8. Build order</h2>
+
+<div class="phase"><b class="tag">Phase 1</b><div><strong>Schema + storage + CRUD</strong> <span class="owner">you</span><br>
+  Write the Pydantic models, <code>json_store</code>, <code>resume_service</code> and the resume/section/item routes. Seed from <code>sample_resume.json</code>. Test everything in Swagger (<code>/docs</code>).</div></div>
+<div class="phase"><b class="tag">Phase 2</b><div><strong>Render + PDF</strong> <span class="owner">you</span><br>
+  Build the <code>classic</code> Jinja template so it matches the reference PDF, then add <code>/render</code> and <code>/export/pdf</code>. Open <code>/render</code> in a browser and compare it with the PDF.</div></div>
+<div class="phase"><b class="tag">Phase 3</b><div><strong>MCP server</strong> <span class="owner">you</span><br>
+  Mount FastMCP at <code>/mcp</code> and add the tools. Test with the MCP Inspector (<code>npx @modelcontextprotocol/inspector</code>) before you write any agent code.</div></div>
+<div class="phase"><b class="tag">Phase 4</b><div><strong>Agent + /chat</strong> <span class="owner">you</span><br>
+  Connect the agent to the MCP tools and expose <code>POST /chat</code>. Test it with curl.</div></div>
+<div class="phase"><b class="tag">Phase 5</b><div><strong>Angular UI</strong> <span class="owner">Claude, on request</span><br>
+  Editor page with the chat panel, preview iframe, simple section forms, photo upload and download button.</div></div>
+<div class="phase"><b class="tag">Phase 6</b><div><strong>Extras</strong><br>
+  A second template, a version history UI, streaming chat (SSE), import from an existing PDF, and deployment.</div></div>
+
+<!-- ============================================================ -->
+<h2 id="rules">9. Rules to keep it simple</h2>
+<ol>
+  <li><strong>JSON is the only truth.</strong> Never store HTML.</li>
+  <li><strong>One service layer.</strong> Routes and MCP tools contain no logic; they only call <code>resume_service</code>.</li>
+  <li><strong>Four section kinds.</strong> A new section type means adding a <code>kind</code> plus one macro, and that should rarely be needed.</li>
+  <li><strong>Small edits, not rewrites.</strong> Give the agent item-level tools so it never sends back the whole resume.</li>
+  <li><strong>Snapshot on every write.</strong> Agent mistakes are then a single undo away.</li>
+  <li><strong>The backend renders.</strong> Angular never knows how a template looks.</li>
+  <li><strong>Files before a database.</strong> JSON files are enough for a personal live resume.</li>
+  <li><strong>Single user for now.</strong> No auth until you deploy; then add one API key or a simple login.</li>
+</ol>
+
+</main>
+</body>
+</html>
